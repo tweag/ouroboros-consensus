@@ -544,12 +544,12 @@ objectDiffusionInbound
 
             outstandingFifoSet = Set.fromList (toList outstandingFifo') -- unfortunate
             objectIdsToAckSet = Set.fromList (toList objectIdsToAck) -- unfortunate
+            pendingObjects'' = Map.mapMaybeWithKey processPendingObject pendingObjects'
             processPendingObject objectId o
               | objectId `Set.member` needRetrying = Just o
               | objectId `Set.member` objectIdsToAckSet = Nothing
               | Just _ <- o, objectId `Set.notMember` outstandingFifoSet = Nothing
               | otherwise = Just Nothing
-            pendingObjects'' = Map.mapMaybeWithKey processPendingObject pendingObjects'
 
         traceWith tracer $
           TraceObjectDiffusionInboundAddedObjects
