@@ -842,7 +842,7 @@ forkBlockForging IS{..} onForgedEb voteState (MkBlockForging blockForgingM) =
   -- to forge. This is a no-op unless the Peras feature flag is enabled.
   includePerasCert =
     fmap join
-      . whenPerasFlagEnabled featureFlags
+      . whenPerasFlagEnabled featureFlags (perasCertInclusionTracer tracers)
       . perasCertInclusionCheck
         (perasCertInclusionTracer tracers)
         chainDB
@@ -1075,12 +1075,15 @@ getImmTipSlot kernel =
 whenPerasFlagEnabled ::
   IOLike m =>
   Set CardanoFeatureFlag ->
+  Tracer m (TracePerasCertInclusionEvent blk) ->
   m a ->
   m (Maybe a)
-whenPerasFlagEnabled featureFlags action =
+whenPerasFlagEnabled featureFlags tracer action =
   if PerasFlag `Set.member` featureFlags
     then Just <$> action
-    else pure Nothing
+    else do
+      traceWith tracer TracePerasCertInclusionPerasNotEnabledByNode
+      pure Nothing
 
 -- | Decide if we need to include a Peras certificate in the block we are
 -- forging in the current slot.
@@ -1106,7 +1109,7 @@ perasCertInclusionCheck certInclusionTracer chainDB currentSlot = do
           tell [TracePerasCertInclusionPastHorizonException currentSlot (show pastHorizon)]
           hoistMaybe Nothing
         Right HF.NoPerasEnabled -> do
-          tell [TracePerasCertInclusionNotEnabledForRound currentSlot]
+          tell [TracePerasCertInclusionPerasNotEnabledInEraAtSlot currentSlot]
           hoistMaybe Nothing
         Right (HF.PerasEnabled (currentRoundNo, _slotsInRound)) -> do
           certInclusionDecision <-

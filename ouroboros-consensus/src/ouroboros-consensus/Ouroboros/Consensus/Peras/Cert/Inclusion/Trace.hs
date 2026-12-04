@@ -32,9 +32,11 @@ data TracePerasCertInclusionEvent blk
       -- | The reason to include or not include a certificate
       (PerasCertInclusionRulesDecision (WithArrivalTime (ValidatedPerasCert blk)))
   | -- | Peras is not enabled for the current round
-    TracePerasCertInclusionNotEnabledForRound
+    TracePerasCertInclusionPerasNotEnabledInEraAtSlot
       -- | The current slot number
       SlotNo
+  | -- The Peras is disabled with "PerasEnabled = false" configuration flag
+    TracePerasCertInclusionPerasNotEnabledByNode
   | -- | We triggered a 'PastHorizonException' while trying to find the round
     -- number corresponding to the current slot number
     TracePerasCertInclusionPastHorizonException
