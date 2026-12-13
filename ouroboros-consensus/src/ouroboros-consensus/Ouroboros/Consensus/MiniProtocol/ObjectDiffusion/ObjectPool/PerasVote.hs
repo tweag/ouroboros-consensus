@@ -1,6 +1,4 @@
 {-# LANGUAGE FlexibleContexts #-}
-{-# LANGUAGE LambdaCase #-}
-{-# LANGUAGE TupleSections #-}
 
 -- | Instantiate 'ObjectPoolReader' and 'ObjectPoolWriter' using Peras
 -- votes from the 'PerasVoteDB' (or the 'ChainDB' which is wrapping the
@@ -14,6 +12,7 @@ module Ouroboros.Consensus.MiniProtocol.ObjectDiffusion.ObjectPool.PerasVote
   , makeTestPerasVotePoolWriterFromVoteDB
   ) where
 
+import Data.Foldable (traverse_)
 import Data.Map (Map)
 import qualified Data.Map as Map
 import qualified Data.Set as Set
@@ -37,14 +36,7 @@ import Ouroboros.Consensus.Peras.Context
   ( PerasEpochContextResolverHandle
   , verifyPerasVoteWithHandle
   )
-import Ouroboros.Consensus.Storage.ChainDB.API
-  ( AddPerasVoteResult
-      ( AddedPerasVoteAndGeneratedNewCert
-      , AddedPerasVoteButDidntGenerateNewCert
-      , PerasVoteAlreadyInDB
-      )
-  , ChainDB
-  )
+import Ouroboros.Consensus.Storage.ChainDB.API (ChainDB)
 import qualified Ouroboros.Consensus.Storage.ChainDB.API as ChainDB
 import Ouroboros.Consensus.Storage.PerasVoteDB.API
   ( PerasVoteDB
@@ -126,7 +118,7 @@ makeTestPerasVotePoolWriterFromVoteDB systemTime perasVoteDB resolverHandle =
     { opwObjectId = getPerasVoteId
     , opwAddObjects = \votes -> do
         now <- systemTimeCurrent systemTime
-        addVoteResults <- atomically $ do
+        atomically $ do
           alreadyInDb <- PerasVoteDB.getVoteIds perasVoteDB
           let votesNotAlreadyInDb = filter ((`Set.notMember` alreadyInDb) . getPerasVoteId) votes
           validatedVotes <- traverse (verifyPerasVoteWithHandle resolverHandle) votesNotAlreadyInDb
@@ -135,25 +127,7 @@ makeTestPerasVotePoolWriterFromVoteDB systemTime perasVoteDB resolverHandle =
           -- NOTE: we could combine the two 'traverse' operations into one in
           -- which case any validated vote would be immediately added no matter
           -- what is the validity of the other votes in the batch.
-          traverse
-            (\c -> (,) (getPerasVoteId c) <$> PerasVoteDB.addVote perasVoteDB (WithArrivalTime now c))
-            validatedVotes
-        fmap (,Set.empty)
-          -- Set PerasVoteId
-          . fmap Set.fromList
-          -- [PerasVoteId]
-          . (fmap . fmap) fst
-          -- [(PerasVoteId, AddPerasVoteResult blk)]
-          . fmap
-            ( filter $ \case
-                (_, AddedPerasVoteButDidntGenerateNewCert) -> True
-                (_, AddedPerasVoteAndGeneratedNewCert{}) -> True
-                (_, PerasVoteAlreadyInDB) -> False
-            )
-          -- [(PerasVoteId, AddPerasVoteResult blk)]
-          . (traverse . traverse) id
-          -- [(PerasVoteId, m (AddPerasVoteResult blk))]
-          $ addVoteResults
+          traverse_ (PerasVoteDB.addVote perasVoteDB . WithArrivalTime now) validatedVotes
     , opwHasObject = do
         voteIds <- PerasVoteDB.getVoteIds perasVoteDB
         pure $ \voteId -> Set.member voteId voteIds
@@ -186,27 +160,7 @@ makePerasVotePoolWriterFromChainDB systemTime chainDB =
             -- NOTE: we could combine the two 'traverse' operations into one in
             -- which case any validated vote would be immediately added no
             -- matter what is the validity of the other votes in the batch.
-            fmap (,Set.empty)
-              -- Set PerasVoteId
-              . fmap Set.fromList
-              -- [PerasVoteId]
-              . (fmap . fmap) fst
-              -- [(PerasVoteId, AddPerasVoteResult blk)]
-              . fmap
-                ( filter $ \case
-                    (_, AddedPerasVoteButDidntGenerateNewCert) -> True
-                    (_, AddedPerasVoteAndGeneratedNewCert{}) -> True
-                    (_, PerasVoteAlreadyInDB) -> False
-                )
-              -- [(PerasVoteId, AddPerasVoteResult blk)]
-              . (fmap . fmap . fmap) fst
-              -- [(PerasVoteId, (AddPerasVoteResult blk, Maybe (AddPerasCertPromise m)))]
-              . traverse
-                ( \c ->
-                    (,) (getPerasVoteId c) <$> ChainDB.addPerasVoteWithAsyncCertHandling chainDB (WithArrivalTime now c)
-                )
-              -- [ValidatedPerasVote blk]
-              $ validatedVotes
+            traverse_ (ChainDB.addPerasVoteWithAsyncCertHandling chainDB . WithArrivalTime now) validatedVotes
         , opwHasObject = do
             voteIds <- ChainDB.getPerasVoteIds chainDB
             pure $ \voteId -> Set.member voteId voteIds
