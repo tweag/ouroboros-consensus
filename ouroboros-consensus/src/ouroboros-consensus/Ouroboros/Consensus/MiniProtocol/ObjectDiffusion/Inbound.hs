@@ -131,9 +131,10 @@ data InboundSt objectId object = InboundSt
   -- ^ Objects we have successfully downloaded (or decided intentionally to
   -- skip download) but have not yet added to the objectPool or acknowledged.
   --
-  -- Object IDs in this 'Map' are mapped to 'Nothing' if we notice that
-  -- they are already in the objectPool. That way we can skip requesting them
-  -- from the outbound peer, but still acknowledge them when the time comes.
+  -- Object IDs in this 'Map' are mapped to 'Nothing' if we notice that they are
+  -- already in the objectPool or too old to validate. That way we can skip
+  -- requesting them from the outbound peer, but still acknowledge them when the
+  -- time comes.
   , numToAckOnNextReq :: !NumObjectIdsAck
   -- ^ The number of objects we can acknowledge on our next request
   -- for more object IDs. Their corresponding IDs have already been removed
